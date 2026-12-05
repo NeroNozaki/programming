@@ -1,0 +1,91 @@
+#include <HijelHID_BLEKeyboard.h>
+
+#define btn_azul 22
+#define btn_vermelho 23
+#define joystick_y 34
+#define joystick_x 35
+
+#define UP KEY_W
+#define DOWN KEY_S
+#define LEFT KEY_A
+#define RIGHT KEY_D
+#define AZUL KEY_F
+#define VERMELHO KEY_G
+
+#define INVERT_X false
+#define INVERT_Y false
+
+#define ADC_CENTER 2048
+#define ADC_DEADZONE 600
+#define REPORT_GAP_MS 8   // intervalo entre relatórios HID
+
+HijelHID_BLEKeyboard bleKeyboard("ESP32 Nicolas", "Fabricante", 100);
+
+bool up = false, down = false, left = false, right = false;
+bool azul = false, vermelho = false;
+bool wasReady = false;
+
+void updateKey(bool want, bool &state, uint8_t key, const char *name) {
+  if (want == state) return;
+
+  if (want) {
+    bleKeyboard.press(key);
+    Serial.printf("%s pressionado\n", name);
+  } else {
+    bleKeyboard.release(key);
+    Serial.printf("%s solto\n", name);
+  }
+  state = want;
+  delay(REPORT_GAP_MS);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(btn_azul, INPUT_PULLUP);
+  pinMode(btn_vermelho, INPUT_PULLUP);
+
+  analogReadResolution(12);
+  analogSetAttenuation(ADC_11db);
+
+  bleKeyboard.setLogLevel(HIDLogLevel::Normal); // mostra conexão/pareamento no Serial
+  bleKeyboard.begin();
+  Serial.println("Esp32 ligado.");
+}
+
+void loop() {
+  bool ready = bleKeyboard.isPaired();
+
+  if (!ready) {
+    if (wasReady) Serial.println("Desconectado.");
+    wasReady = false;
+    up = down = left = right = azul = vermelho = false;
+    delay(10);
+    return;
+  }
+
+  if (!wasReady) {
+    Serial.println("Conectado e pareado.");
+    bleKeyboard.releaseAll();   // começa limpo
+    wasReady = true;
+  }
+
+  int x = analogRead(joystick_x);
+  int y = analogRead(joystick_y);
+
+  bool wantLeft  = x < ADC_CENTER - ADC_DEADZONE;
+  bool wantRight = x > ADC_CENTER + ADC_DEADZONE;
+  bool wantUp    = y < ADC_CENTER - ADC_DEADZONE;
+  bool wantDown  = y > ADC_CENTER + ADC_DEADZONE;
+
+  if (INVERT_X) { bool t = wantLeft; wantLeft = wantRight; wantRight = t; }
+  if (INVERT_Y) { bool t = wantUp;   wantUp   = wantDown;  wantDown  = t; }
+
+  updateKey(wantUp,    up,    UP,    "Cima");
+  updateKey(wantDown,  down,  DOWN,  "Baixo");
+  updateKey(wantLeft,  left,  LEFT,  "Esquerda");
+  updateKey(wantRight, right, RIGHT, "Direita");
+  updateKey(digitalRead(btn_azul) == LOW,     azul,     AZUL,     "Azul");
+  updateKey(digitalRead(btn_vermelho) == LOW, vermelho, VERMELHO, "Vermelho");
+
+  delay(10);
+}
